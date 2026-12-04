@@ -1,0 +1,22 @@
+# @package _global_
+# Matched control for add_moses_ft.yaml: the identical fine-tuning protocol (init, warmup,
+# epochs, memory settings, validation cadence) on the five original domains only.
+#
+#   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python -m dig2.train +experiment=ft_control
+#
+# Same code path as the MOSES run: init_from with an unchanged roster copies every tensor and
+# checks the vocabulary masks, i.e. it is a strict load of checkpoints/dig2.ckpt.
+general:
+  name: dig2_ft_control
+  init_from: checkpoints/dig2.ckpt
+  # No validation inside training (sampling there is the memory risk): checkpoints every 10
+  # epochs, and every 100th (epoch=99, 199, ...) is scored offline with general.validate_only.
+  check_val_every_n_epochs: 100000
+  ckpt_every_n_epochs: 10
+model:
+  grad_checkpointing: true
+train:
+  n_epochs: 1000
+  warmup_steps: 1000
+trainer:
+  num_sanity_val_steps: 0

@@ -1,0 +1,43 @@
+# @package _global_
+# Adds MOSES as a sixth domain by FINE-TUNING the released five-domain model (not from scratch).
+#
+#   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python -m dig2.train +experiment=add_moses_ft
+#
+# * general.init_from loads checkpoints/dig2.ckpt into the six-domain model by domain name
+#   (dig2/widen.py). MOSES is appended LAST in domain_order, so planar/sbm/tree/qm9/zinc keep
+#   indices 0-4. Its embedding row and prototype start from ZINC's (the same kind of domain at the
+#   same scale: 8-27 heavy atoms vs ZINC 6-38), the embedding row plus a small orthogonal jitter;
+#   its vocabulary mask V_d = {C, N, O, F, S, Cl, Br} is computed from the MOSES training data.
+# * Optimizer state is fresh (release checkpoints carry none), so the LR is warmed up over the
+#   first 1,000 steps; everything else (lr, batching, loss, sampler) is the paper's.
+# * Memory: activation checkpointing on the transformer stack (bit-exact, ~30% more compute)
+#   keeps the worst node-budget batch (the 187-node SBM graph padded across the batch) on a
+#   24 GB card; without it this run went out of memory at epoch 16.
+# * The matched control is configs/experiment/ft_control.yaml: the same protocol on the five
+#   original domains only, so a change on those domains can be attributed to MOSES rather than
+#   to the extra training.
+general:
+  name: dig2_add_moses_ft
+  init_from: checkpoints/dig2.ckpt
+  init_from_parent: {moses: zinc}
+  guidance_weight_by_domain: {planar: 2.0, sbm: 3.0, tree: 2.0, qm9: 2.0, zinc: 2.0, moses: 2.0}
+  # No validation inside training (sampling there is the memory risk): checkpoints every 10
+  # epochs, and every 100th (epoch=99, 199, ...) is scored offline with general.validate_only.
+  check_val_every_n_epochs: 100000
+  ckpt_every_n_epochs: 10
+model:
+  grad_checkpointing: true
+train:
+  n_epochs: 1000
+  warmup_steps: 1000
+  domain_loss_weight: {planar: 1.0, sbm: 1.0, tree: 1.0, qm9: 1.0, zinc: 1.0, moses: 1.0}
+dataset:
+  name: planar, sbm, tree, qm9, zinc, moses
+  unified:
+    domain_order: [planar, sbm, tree, qm9, zinc, moses]
+evaluation:
+  mixed:
+    per_domain_samples: {planar: 40, sbm: 40, tree: 40, qm9: 128, zinc: 256, moses: 256}
+    per_domain_samples_test: {planar: 40, sbm: 40, tree: 40, qm9: 10000, zinc: 10000, moses: 10000}
+trainer:
+  num_sanity_val_steps: 0
